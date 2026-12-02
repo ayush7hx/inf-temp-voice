@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import discord
 
 if TYPE_CHECKING:
     from .bot import TempVoiceBot
+
+
+log = logging.getLogger("tempvoice")
 
 
 class RoomActionModal(discord.ui.Modal):
@@ -36,14 +40,55 @@ class RoomActionModal(discord.ui.Modal):
             self.value.value,
         )
 
+    async def on_error(
+        self, interaction: discord.Interaction, error: Exception
+    ) -> None:
+        log.error(
+            "Room action modal failed",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        message = (
+            "The bot is missing a required channel permission."
+            if isinstance(error, discord.Forbidden)
+            else "That room action failed. Please try again."
+        )
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
 
-class RoomControlView(discord.ui.View):
+
+class _RoomView(discord.ui.View):
+    async def on_error(
+        self,
+        interaction: discord.Interaction,
+        error: Exception,
+        item: discord.ui.Item,
+    ) -> None:
+        log.error(
+            "Room control %s failed",
+            item.custom_id,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        message = (
+            "The bot is missing a required channel permission."
+            if isinstance(error, discord.Forbidden)
+            else "That room control failed. Please try again."
+        )
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+
+
+class RoomControlView(_RoomView):
     def __init__(self, bot: TempVoiceBot) -> None:
         super().__init__(timeout=None)
         self.bot = bot
 
     @discord.ui.button(
-        label="Rename",
+        label="Name",
+        emoji="🔤",
         style=discord.ButtonStyle.secondary,
         custom_id="tempvoice:rename",
         row=0,
@@ -60,7 +105,8 @@ class RoomControlView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="User limit",
+        label="Limit",
+        emoji="👥",
         style=discord.ButtonStyle.secondary,
         custom_id="tempvoice:user-limit",
         row=0,
@@ -78,112 +124,94 @@ class RoomControlView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Bitrate",
-        style=discord.ButtonStyle.secondary,
-        custom_id="tempvoice:bitrate",
-        row=0,
-    )
-    async def bitrate(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ) -> None:
-        await self.bot.open_room_modal(
-            interaction,
-            "bitrate",
-            title="Set the voice bitrate",
-            label="Bitrate in kbps",
-            placeholder="For example: 96",
-            max_length=3,
-        )
-
-    @discord.ui.button(
-        label="Toggle lock",
+        label="Privacy",
+        emoji="🔒",
         style=discord.ButtonStyle.primary,
         custom_id="tempvoice:lock",
         row=0,
     )
-    async def lock(
+    async def privacy(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await self.bot.toggle_room_permission(interaction, "connect")
+        await self.bot.toggle_room_permission(interaction, "privacy")
 
     @discord.ui.button(
-        label="Toggle hide",
+        label="Waiting",
+        emoji="🕘",
         style=discord.ButtonStyle.primary,
-        custom_id="tempvoice:hide",
+        custom_id="tempvoice:waiting",
         row=0,
     )
-    async def hide(
+    async def waiting(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await self.bot.toggle_room_permission(interaction, "view_channel")
+        await self.bot.toggle_waiting_room(interaction)
 
     @discord.ui.button(
-        label="Transfer owner",
-        style=discord.ButtonStyle.success,
-        custom_id="tempvoice:transfer",
-        row=1,
-    )
-    async def transfer(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ) -> None:
-        await self.bot.open_room_modal(
-            interaction,
-            "transfer",
-            title="Transfer room ownership",
-            label="New owner's user ID",
-            placeholder="Paste their Discord user ID",
-            max_length=20,
-        )
-
-    @discord.ui.button(
-        label="Claim room",
-        style=discord.ButtonStyle.success,
-        custom_id="tempvoice:claim",
-        row=1,
-    )
-    async def claim(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ) -> None:
-        await self.bot.claim_room(interaction)
-
-    @discord.ui.button(
-        label="Allow member",
+        label="Chat",
+        emoji="💬",
         style=discord.ButtonStyle.secondary,
-        custom_id="tempvoice:allow",
+        custom_id="tempvoice:chat",
+        row=0,
+    )
+    async def chat(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.toggle_room_permission(interaction, "chat")
+
+    @discord.ui.button(
+        label="Trust",
+        emoji="✅",
+        style=discord.ButtonStyle.success,
+        custom_id="tempvoice:trust",
         row=1,
     )
-    async def allow(
+    async def trust(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
         await self.bot.open_room_modal(
             interaction,
-            "allow",
-            title="Allow a member",
+            "trust",
+            title="Trust a member",
             label="Member's user ID",
             placeholder="Paste their Discord user ID",
             max_length=20,
         )
 
     @discord.ui.button(
-        label="Block member",
-        style=discord.ButtonStyle.danger,
-        custom_id="tempvoice:block",
+        label="Untrust",
+        emoji="🚫",
+        style=discord.ButtonStyle.secondary,
+        custom_id="tempvoice:untrust",
         row=1,
     )
-    async def block(
+    async def untrust(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
         await self.bot.open_room_modal(
             interaction,
-            "block",
-            title="Block a member",
+            "untrust",
+            title="Remove a trusted member",
             label="Member's user ID",
             placeholder="Paste their Discord user ID",
             max_length=20,
         )
 
     @discord.ui.button(
-        label="Kick member",
+        label="Invite",
+        emoji="🔗",
+        style=discord.ButtonStyle.secondary,
+        custom_id="tempvoice:invite",
+        row=1,
+    )
+    async def invite(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.handle_room_action(interaction, "invite", "")
+
+    @discord.ui.button(
+        label="Kick",
+        emoji="👢",
         style=discord.ButtonStyle.danger,
         custom_id="tempvoice:kick",
         row=1,
@@ -198,4 +226,161 @@ class RoomControlView(discord.ui.View):
             label="Member's user ID",
             placeholder="Paste their Discord user ID",
             max_length=20,
+        )
+
+    @discord.ui.button(
+        label="Region",
+        emoji="🌐",
+        style=discord.ButtonStyle.secondary,
+        custom_id="tempvoice:region",
+        row=1,
+    )
+    async def region(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.open_room_modal(
+            interaction,
+            "region",
+            title="Set the voice region",
+            label="Region (or auto)",
+            placeholder="For example: us-west or auto",
+            max_length=32,
+        )
+
+    @discord.ui.button(
+        label="Block",
+        emoji="⛔",
+        style=discord.ButtonStyle.danger,
+        custom_id="tempvoice:block",
+        row=2,
+    )
+    async def block(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.open_room_modal(
+            interaction,
+            "block",
+            title="Block a member",
+            label="Member's user ID",
+            placeholder="Paste their Discord user ID",
+            max_length=20,
+        )
+
+    @discord.ui.button(
+        label="Unblock",
+        emoji="🔓",
+        style=discord.ButtonStyle.secondary,
+        custom_id="tempvoice:unblock",
+        row=2,
+    )
+    async def unblock(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.open_room_modal(
+            interaction,
+            "unblock",
+            title="Unblock a member",
+            label="Member's user ID",
+            placeholder="Paste their Discord user ID",
+            max_length=20,
+        )
+
+    @discord.ui.button(
+        label="Claim",
+        emoji="👑",
+        style=discord.ButtonStyle.success,
+        custom_id="tempvoice:claim",
+        row=2,
+    )
+    async def claim(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.claim_room(interaction)
+
+    @discord.ui.button(
+        label="Transfer",
+        emoji="🔁",
+        style=discord.ButtonStyle.success,
+        custom_id="tempvoice:transfer",
+        row=2,
+    )
+    async def transfer(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.open_room_modal(
+            interaction,
+            "transfer",
+            title="Transfer room ownership",
+            label="New owner's user ID",
+            placeholder="Paste their Discord user ID",
+            max_length=20,
+        )
+
+    @discord.ui.button(
+        label="Delete",
+        emoji="🗑️",
+        style=discord.ButtonStyle.danger,
+        custom_id="tempvoice:delete",
+        row=2,
+    )
+    async def delete(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.confirm_room_deletion(interaction)
+
+
+class WaitingRoomView(_RoomView):
+    def __init__(self, bot: TempVoiceBot, channel_id: int) -> None:
+        super().__init__(timeout=180)
+        self.bot = bot
+        self.channel_id = channel_id
+
+    @discord.ui.select(
+        cls=discord.ui.UserSelect,
+        placeholder="Choose waiting members to approve",
+        min_values=1,
+        max_values=25,
+        row=0,
+    )
+    async def approve_members(
+        self,
+        interaction: discord.Interaction,
+        select: discord.ui.UserSelect,
+    ) -> None:
+        await self.bot.approve_waiting_members(
+            interaction,
+            self.channel_id,
+            select.values,
+        )
+
+    @discord.ui.button(
+        label="Disable waiting room",
+        style=discord.ButtonStyle.danger,
+        row=1,
+    )
+    async def disable_waiting(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.disable_waiting_room(interaction, self.channel_id)
+
+
+class DeleteRoomConfirmView(_RoomView):
+    def __init__(self, bot: TempVoiceBot, channel_id: int) -> None:
+        super().__init__(timeout=60)
+        self.bot = bot
+        self.channel_id = channel_id
+
+    @discord.ui.button(label="Confirm delete", style=discord.ButtonStyle.danger)
+    async def confirm(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await self.bot.delete_room(interaction, self.channel_id)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
+        await interaction.response.edit_message(
+            content="Room deletion cancelled.",
+            view=None,
         )

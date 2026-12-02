@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: inf-temp-voice
+    runtime: python
+    region: oregon
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m tempvoice_bot.bot
+    healthCheckPath: /health
+    envVars:
+      - key: TEMPVOICE_TOKEN
+        sync: false
+      - key: TEMPVOICE_DATABASE
+        value: /var/data/tempvoice.sqlite3
+      - key: TEMPVOICE_LOG_LEVEL
+        value: INFO
+    disk:
+      name: tempvoice-data
+      mountPath: /var/data
+      sizeGB: 1
